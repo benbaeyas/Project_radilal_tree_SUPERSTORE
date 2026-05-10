@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Radial Tidy Tree - Superstore</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: auto;
+        }
+
+        .title {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #38bdf8;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        svg {
+            background-color: #0f172a;
+        }
+
+        .node circle {
+            fill: #0ea5e9;
+            stroke: #38bdf8;
+            stroke-width: 2px;
+            transition: all 0.3s ease;
+        }
+
+        .node circle:hover {
+            fill: #38bdf8;
+            stroke: #bae6fd;
+            r: 8;
+        }
+
+        .node text {
+            font: 10px sans-serif;
+            fill: #e2e8f0;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+            pointer-events: none;
+        }
+
+        .link {
+            fill: none;
+            stroke: #334155;
+            stroke-width: 1.5px;
+            opacity: 0.6;
+        }
+
+        .loading {
+            font-size: 20px;
+            color: #38bdf8;
+        }
+
+        #tree-container {
+            padding: 100px 0;
+        }
+
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(30, 41, 59, 0.9);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #334155;
+            z-index: 10;
+            max-height: 1100px;
+            overflow-y: auto;
+            display: flex;
+            gap: 20px;
+        }
+
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .filter-group strong {
+            margin-bottom: 8px;
+            color: #38bdf8;
+            border-bottom: 1px solid #334155;
+            padding-bottom: 4px;
+        }
+
+        .filter-group label {
+            margin-bottom: 4px;
+            font-size: 13px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+        }
+
+        .filter-group input {
+            margin-right: 6px;
+            accent-color: #0ea5e9;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="title">Superstore Hierarchy Tree</div>
+    <div class="controls">
+        <div class="filter-group">
+            <strong>Region</strong>
+            <label><input type="radio" name="region" class="filter-region" value="Central" checked> Central</label>
+            <label><input type="radio" name="region" class="filter-region" value="East"> East</label>
+            <label><input type="radio" name="region" class="filter-region" value="South"> South</label>
+            <label><input type="radio" name="region" class="filter-region" value="West"> West</label>
+        </div>
+        <div class="filter-group">
+            <strong>Quarter</strong>
+            <label><input type="checkbox" class="filter-quarter" value="Q1" checked> Q1</label>
+            <label><input type="checkbox" class="filter-quarter" value="Q2" checked> Q2</label>
+            <label><input type="checkbox" class="filter-quarter" value="Q3" checked> Q3</label>
+            <label><input type="checkbox" class="filter-quarter" value="Q4" checked> Q4</label>
+        </div>
+        <div class="filter-group">
+            <strong>Category</strong>
+            <label><input type="checkbox" class="filter-category" value="Furniture" checked> Furniture</label>
+            <label><input type="checkbox" class="filter-category" value="Office Supplies" checked> Office Supplies</label>
+            <label><input type="checkbox" class="filter-category" value="Technology" checked> Technology</label>
+        </div>
+    </div>
+    <div id="loading" class="loading">Loading and processing data...</div>
+    <div id="tree-container"></div>
+
+    <script>
+        let rawData = [];
+
+        // Fetch the JSON data
+        fetch('sample_-_superstore.json')
+            .then(response => response.json())
+            .then(data => {
+                rawData = data;
+                document.getElementById('loading').style.display = 'none';
+                
+                renderTree();
+            })
+            .catch(error => {
+                document.getElementById('loading').innerText = 'Error loading data.';
+                console.error('Error:', error);
+            });
+
+        document.querySelectorAll('.controls input').forEach(input => {
+            input.addEventListener('change', renderTree);
+        });
+
+        function getCheckedValues(className) {
+            return Array.from(document.querySelectorAll(`.${className}:checked`)).map(cb => cb.value);
+        }
+
+        function renderTree() {
+            d3.select("#tree-container").selectAll("*").remove();
+
+            const selectedRegions = getCheckedValues('filter-region');
+            const selectedQuarters = getCheckedValues('filter-quarter');
+            const selectedCategories = getCheckedValues('filter-category');
+
+            const rootName = rawData[0]?.Country?.Region || "United States";
+            const hierarchyData = { name: rootName, children: [] };
+            const map = new Map();
+
+            rawData.forEach(item => {
+                if (!item.Country || !item.State) return;
+
+                const country = item.Country.Region;
+                const state = item.State.Province;
+                const quartal = item.Quartal;
+                const category = item.Category;
+                const subCategory = item["Sub-Category"];
+
+                if (!country || !state || !quartal || !category || !subCategory) return;
+                if (country !== rootName) return;
+                
+                if (!selectedRegions.includes(item.Region)) return;
+                if (!selectedQuarters.includes(quartal)) return;
+                if (!selectedCategories.includes(category)) return;
+
+                if (!map.has(state)) map.set(state, new Map());
+                const stateMap = map.get(state);
+
+                if (!stateMap.has(quartal)) stateMap.set(quartal, new Map());
+                const qMap = stateMap.get(quartal);
+
+                if (!qMap.has(category)) qMap.set(category, new Set());
+                qMap.get(category).add(subCategory);
+            });
+
+            for (const [state, qMap] of map.entries()) {
+                const stateNode = { name: state, children: [] };
+                for (const [quartal, catMap] of qMap.entries()) {
+                    const qNode = { name: quartal, children: [] };
+                    for (const [category, subCats] of catMap.entries()) {
+                        const catNode = { name: category, children: [] };
+                        for (const subCat of subCats) {
+                            catNode.children.push({ name: subCat, value: 1 });
+                        }
+                        qNode.children.push(catNode);
+                    }
+                    stateNode.children.push(qNode);
+                }
+                hierarchyData.children.push(stateNode);
+            }
+
+            drawRadialTree(hierarchyData);
+        }
+
+        function drawRadialTree(data) {
+            const root = d3.hierarchy(data);
+            const numLeaves = root.leaves().length;
+
+            // Karena jumlah kombinasi data (daun) mencapai ribuan, 
+            // kita harus memaksakan ukuran kanvas yang sangat besar (pixel statis) 
+            // agar teksnya cukup renggang dan bisa terbaca.
+            const width = 1300;
+            const height = 1300;
+            
+            // Radius dibesarkan agar garis-garis cabangnya merentang panjang
+            const radius = 550; 
+
+            const svg = d3.select("#tree-container").append("svg")
+                .attr("width", width)
+                .attr("height", height)
+                .append("g")
+                .attr("transform", `translate(${width / 2},${height / 2})`);
+
+            const tree = d3.tree()
+                .size([2 * Math.PI, radius])
+                .separation((a, b) => (a.parent == b.parent ? 1 : 2) / a.depth);
+
+            tree(root);
+
+            // Draw links
+            svg.selectAll(".link")
+                .data(root.links())
+                .enter().append("path")
+                .attr("class", "link")
+                .attr("d", d3.linkRadial()
+                    .angle(d => d.x)
+                    .radius(d => d.y));
+
+            // Draw nodes
+            const node = svg.selectAll(".node")
+                .data(root.descendants())
+                .enter().append("g")
+                .attr("class", "node")
+                .attr("transform", d => `
+                    rotate(${d.x * 180 / Math.PI - 90})
+                    translate(${d.y},0)
+                `);
+
+            node.append("circle")
+                .attr("r", 2.5);
+
+            node.append("text")
+                .attr("dy", "0.31em")
+                .attr("x", d => d.x < Math.PI === !d.children ? 25 : -25)
+                .attr("text-anchor", d => d.x < Math.PI === !d.children ? "start" : "end")
+                .attr("transform", d => d.x >= Math.PI ? "rotate(180)" : null)
+                .text(d => d.data.name);
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            d3.select("#tree-container").selectAll("*").remove();
+            // Re-draw if needed, but for simplicity we rely on reload for now
+            // To be perfect, we'd wrap the drawing in a function that uses the processed data
+            location.reload();
+        });
+    </script>
+</body>
+
+</html>
